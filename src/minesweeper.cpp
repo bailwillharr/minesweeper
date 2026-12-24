@@ -129,6 +129,7 @@ class Game {
     Field m_field{};
     size_t m_safe_cells_count{};
     size_t m_uncovered_cells_count{};
+    bool m_first_click{};
 
 public:
     void initialise(Difficulty difficulty, uint32_t seed)
@@ -138,8 +139,8 @@ public:
         switch (difficulty) {
         case Difficulty::EASY:
             num_mines = 16;
-            rows = 16;
-            cols = 16;
+            rows = 9;
+            cols = 9;
             break;
         case Difficulty::MEDIUM:
             num_mines = 30;
@@ -147,13 +148,14 @@ public:
             cols = 16;
             break;
         case Difficulty::HARD:
-            num_mines = 60;
-            rows = 16;
-            cols = 16;
+            num_mines = 100;
+            rows = 24;
+            cols = 24;
             break;
         }
         m_safe_cells_count = m_field.initialise(rows, cols, num_mines, seed);
         m_uncovered_cells_count = 0;
+        m_first_click = true;
     }
 
     void render(SDL_Renderer* ren, float mouse_x, float mouse_y, bool mouse_down) const
@@ -230,35 +232,41 @@ public:
     // returns true if a mine has been set off or the win condition has been met
     bool tryUncover(int row, int col)
     {
+        bool first_click = m_first_click;
+        m_first_click = false;
         if (row < 0 || static_cast<size_t>(row) >= m_field.getNumRows() || col < 0 ||
             static_cast<size_t>(col) >= m_field.getNumCols()) {
             return false;
         }
         auto& cell_ref = m_field.getCell(static_cast<size_t>(row), static_cast<size_t>(col));
         if (cell_ref == Cell::MINE_UNFLAGGED || cell_ref == Cell::MINE_FLAGGED) {
-            return true;
-        }
-        else {
-            if (cell_ref == Cell::SAFE_UNFLAGGED || cell_ref == Cell::SAFE_FLAGGED) {
-                cell_ref = Cell::UNCOVERED;
-                ++m_uncovered_cells_count;
-                if (m_field.getAdjacentCount(row, col) == 0) {
-                    assert(tryUncover(row - 1, col - 1) == false); // top left
-                    assert(tryUncover(row - 1, col) == false);     // top middle
-                    assert(tryUncover(row - 1, col + 1) == false); // top right
-                    assert(tryUncover(row, col + 1) == false);     // middle right
-                    assert(tryUncover(row + 1, col + 1) == false); // bottom right
-                    assert(tryUncover(row + 1, col) == false);     // bottom middle
-                    assert(tryUncover(row + 1, col - 1) == false); // bottom left
-                    assert(tryUncover(row, col - 1) == false);     // middle left
-                }
-                assert(m_uncovered_cells_count <= m_safe_cells_count);
-                if (m_uncovered_cells_count == m_safe_cells_count) {
-                    return true;
-                }
+            if (first_click) {
+                cell_ref = Cell::SAFE_UNFLAGGED;
+                ++m_safe_cells_count;
             }
-            return false;
+            else {
+                return true;
+            }
         }
+        if (cell_ref == Cell::SAFE_UNFLAGGED || cell_ref == Cell::SAFE_FLAGGED) {
+            cell_ref = Cell::UNCOVERED;
+            ++m_uncovered_cells_count;
+            if (m_field.getAdjacentCount(row, col) == 0) {
+                assert(tryUncover(row - 1, col - 1) == false); // top left
+                assert(tryUncover(row - 1, col) == false);     // top middle
+                assert(tryUncover(row - 1, col + 1) == false); // top right
+                assert(tryUncover(row, col + 1) == false);     // middle right
+                assert(tryUncover(row + 1, col + 1) == false); // bottom right
+                assert(tryUncover(row + 1, col) == false);     // bottom middle
+                assert(tryUncover(row + 1, col - 1) == false); // bottom left
+                assert(tryUncover(row, col - 1) == false);     // middle left
+            }
+            assert(m_uncovered_cells_count <= m_safe_cells_count);
+            if (m_uncovered_cells_count == m_safe_cells_count) {
+                return true;
+            }
+        }
+        return false;
     }
 
     bool gameIsWon() const { return m_uncovered_cells_count == m_safe_cells_count; }
@@ -333,11 +341,11 @@ int main(int argc, char** argv)
     bool left_mouse_down = false;
     bool right_mouse_down = false;
     Game game{};
-    uint32_t game_seed = 123;
+    constexpr uint32_t INITIAL_GAME_SEED = 123;
+    uint32_t game_seed = INITIAL_GAME_SEED;
+    Difficulty game_difficulty = Difficulty::EASY;
 
-    constexpr auto DIFFICULTY = Difficulty::EASY;
-
-    game.initialise(DIFFICULTY, game_seed);
+    game.initialise(game_difficulty, game_seed);
 
     if (!SDL_ShowWindow(win)) {
         std::println(stderr, "SDL_ShowWindow() error: {}", SDL_GetError());
@@ -360,13 +368,16 @@ int main(int argc, char** argv)
                     running = false;
                     break;
                 case SDL_SCANCODE_1:
-                    game.initialise(Difficulty::EASY, std::random_device{}());
+                    game_seed = INITIAL_GAME_SEED;
+                    game.initialise(Difficulty::EASY, game_seed);
                     break;
                 case SDL_SCANCODE_2:
-                    game.initialise(Difficulty::MEDIUM, std::random_device{}());
+                    game_seed = INITIAL_GAME_SEED;
+                    game.initialise(Difficulty::MEDIUM, game_seed);
                     break;
                 case SDL_SCANCODE_3:
-                    game.initialise(Difficulty::HARD, std::random_device{}());
+                    game_seed = INITIAL_GAME_SEED;
+                    game.initialise(Difficulty::HARD, game_seed);
                     break;
                 default:
                     break;
@@ -454,8 +465,8 @@ int main(int argc, char** argv)
         else if (left_mouse_pressed) {
             if (game.tryUncover(hovered_row, hovered_col)) {
                 if (game.gameIsWon()) {
-                    //++game_seed;
-                    //                    game.initialise(16, 16, DIFFICULTY, game_seed);
+                    ++game_seed;
+                    game.initialise(game_difficulty, game_seed);
                     std::println("You won!");
                 }
                 else {

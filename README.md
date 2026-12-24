@@ -1,8 +1,12 @@
-To build:
+## build
 
+```sh
 meson setup build
 meson compile -C build
+```
 
-To run:
+## run
 
+```sh
 build/minesweeper
+```

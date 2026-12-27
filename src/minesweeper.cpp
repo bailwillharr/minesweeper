@@ -230,7 +230,7 @@ public:
     }
 
     // returns true if a mine has been set off or the win condition has been met
-    bool tryUncover(int row, int col)
+    bool tryUncover(int row, int col, bool user_press)
     {
         bool first_click = m_first_click;
         m_first_click = false;
@@ -242,24 +242,90 @@ public:
         if (cell_ref == Cell::MINE_UNFLAGGED || cell_ref == Cell::MINE_FLAGGED) {
             if (first_click) {
                 cell_ref = Cell::SAFE_UNFLAGGED;
+                m_field.calculateAdjacentCounts();
                 ++m_safe_cells_count;
             }
             else {
                 return true;
             }
         }
+        if (user_press && cell_ref == Cell::UNCOVERED) {
+            // uncover all adjacent non-flagged cells if the number of adjacent flagged cells matches this
+            // cell's adjacent count
+            // if a non-flagged cell here contains a mine, the game ends
+            int adjacent_mines_count =
+                m_field.getAdjacentCount(static_cast<size_t>(row), static_cast<size_t>(col));
+
+            std::println("Adjacent mines count: {}", adjacent_mines_count);
+
+            const auto cell_is_flagged = [&](int row, int col) -> bool {
+                if (row >= 0 && static_cast<size_t>(row) < m_field.getNumRows() && col >= 0 &&
+                    static_cast<size_t>(col) < m_field.getNumCols()) {
+                    const Cell cell = m_field.getCell(static_cast<size_t>(row), static_cast<size_t>(col));
+                    if (cell == Cell::SAFE_FLAGGED || cell == Cell::MINE_FLAGGED) {
+                        return true;
+                    }
+                    else {
+                        return false;
+                    }
+                }
+                else {
+                    return false;
+                }
+            };
+
+            const auto try_uncover_if_non_flagged = [&](int row, int col) -> bool {
+                if (row >= 0 && static_cast<size_t>(row) < m_field.getNumRows() && col >= 0 &&
+                    static_cast<size_t>(col) < m_field.getNumCols()) {
+                    const Cell cell = m_field.getCell(static_cast<size_t>(row), static_cast<size_t>(col));
+                    if (cell == Cell::SAFE_UNFLAGGED || cell == Cell::MINE_UNFLAGGED) {
+                        return tryUncover(row, col, false);
+                    }
+                }
+                return false;
+            };
+
+            int adjacent_flagged_count = 0;
+
+            adjacent_flagged_count += cell_is_flagged(row - 1, col - 1); // top left
+            adjacent_flagged_count += cell_is_flagged(row - 1, col);     // top middle
+            adjacent_flagged_count += cell_is_flagged(row - 1, col + 1); // top right
+            adjacent_flagged_count += cell_is_flagged(row, col + 1);     // middle right
+            adjacent_flagged_count += cell_is_flagged(row + 1, col + 1); // bottom right
+            adjacent_flagged_count += cell_is_flagged(row + 1, col);     // bottom middle
+            adjacent_flagged_count += cell_is_flagged(row + 1, col - 1); // bottom left
+            adjacent_flagged_count += cell_is_flagged(row, col - 1);     // middle left
+
+            std::println("adjacent flagged count: {}", adjacent_flagged_count);
+
+            if (adjacent_flagged_count == adjacent_mines_count) {
+                // tryUncover() all the non-flagged adjacent cells
+                bool hit_mine_or_won = false;
+                hit_mine_or_won |= try_uncover_if_non_flagged(row - 1, col - 1); // top left
+                hit_mine_or_won |= try_uncover_if_non_flagged(row - 1, col);     // top middle
+                hit_mine_or_won |= try_uncover_if_non_flagged(row - 1, col + 1); // top right
+                hit_mine_or_won |= try_uncover_if_non_flagged(row, col + 1);     // middle right
+                hit_mine_or_won |= try_uncover_if_non_flagged(row + 1, col + 1); // bottom right
+                hit_mine_or_won |= try_uncover_if_non_flagged(row + 1, col);     // bottom middle
+                hit_mine_or_won |= try_uncover_if_non_flagged(row + 1, col - 1); // bottom left
+                hit_mine_or_won |= try_uncover_if_non_flagged(row, col - 1);     // middle left
+                if (hit_mine_or_won) {
+                    return true;
+                }
+            }
+        }
         if (cell_ref == Cell::SAFE_UNFLAGGED || cell_ref == Cell::SAFE_FLAGGED) {
             cell_ref = Cell::UNCOVERED;
             ++m_uncovered_cells_count;
             if (m_field.getAdjacentCount(row, col) == 0) {
-                assert(tryUncover(row - 1, col - 1) == false); // top left
-                assert(tryUncover(row - 1, col) == false);     // top middle
-                assert(tryUncover(row - 1, col + 1) == false); // top right
-                assert(tryUncover(row, col + 1) == false);     // middle right
-                assert(tryUncover(row + 1, col + 1) == false); // bottom right
-                assert(tryUncover(row + 1, col) == false);     // bottom middle
-                assert(tryUncover(row + 1, col - 1) == false); // bottom left
-                assert(tryUncover(row, col - 1) == false);     // middle left
+                assert(tryUncover(row - 1, col - 1, false) == false); // top left
+                assert(tryUncover(row - 1, col, false) == false);     // top middle
+                assert(tryUncover(row - 1, col + 1, false) == false); // top right
+                assert(tryUncover(row, col + 1, false) == false);     // middle right
+                assert(tryUncover(row + 1, col + 1, false) == false); // bottom right
+                assert(tryUncover(row + 1, col, false) == false);     // bottom middle
+                assert(tryUncover(row + 1, col - 1, false) == false); // bottom left
+                assert(tryUncover(row, col - 1, false) == false);     // middle left
             }
             assert(m_uncovered_cells_count <= m_safe_cells_count);
             if (m_uncovered_cells_count == m_safe_cells_count) {
@@ -341,7 +407,7 @@ int main(int argc, char** argv)
     bool left_mouse_down = false;
     bool right_mouse_down = false;
     Game game{};
-    constexpr uint32_t INITIAL_GAME_SEED = 123;
+    constexpr uint32_t INITIAL_GAME_SEED = 124;
     uint32_t game_seed = INITIAL_GAME_SEED;
     Difficulty game_difficulty = Difficulty::EASY;
 
@@ -463,7 +529,7 @@ int main(int argc, char** argv)
             std::println("row: {}, col: {}", hovered_row, hovered_col);
         }
         else if (left_mouse_pressed) {
-            if (game.tryUncover(hovered_row, hovered_col)) {
+            if (game.tryUncover(hovered_row, hovered_col, true)) {
                 if (game.gameIsWon()) {
                     ++game_seed;
                     game.initialise(game_difficulty, game_seed);
